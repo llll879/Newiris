@@ -1,4 +1,6 @@
 """ИИ-собеседник на Gemini: болтовня, ролевые игры, отношения с ИИ."""
+import asyncio
+import collections
 import re
 import time
 
@@ -95,7 +97,48 @@ def addressed(m: Message, text: str | None = None) -> str | None:
     return None
 
 
-def system_prompt(rel, user_name: str, adult_ok: bool, group: bool) -> str:
+# ---------- адаптация под чат: короткий буфер последних сообщений (только в памяти) ----------
+CHAT_LOG: dict[int, collections.deque] = {}
+CHAT_LOG_SIZE = 40
+MAX_PARTS = 4
+SPLIT = "||"
+
+
+def note_chat(m: Message):
+    """Запоминает реплику группы, чтобы Юки уловила манеру общения чата. Хранится только в памяти."""
+    t = (m.text or "").strip()
+    if not t or t.startswith("/") or not m.from_user or m.from_user.is_bot:
+        return
+    CHAT_LOG.setdefault(m.chat.id, collections.deque(maxlen=CHAT_LOG_SIZE)).append(
+        f"{(m.from_user.first_name or 'кто-то')[:15]}: {t[:160]}")
+
+
+def chat_style_note(chat_id: int) -> str:
+    log = CHAT_LOG.get(chat_id)
+    if not log or len(log) < 6:
+        return ""
+    lines = "\n".join(list(log)[-25:])
+    return (
+        "\nАДАПТАЦИЯ ПОД ЧАТ. Ниже последние реплики этого чата. Используй их ТОЛЬКО чтобы понемногу уловить манеру: "
+        "длину сообщений, сленг, уровень шуток и мата, как смеются, как обращаются друг к другу. Подстраивайся мягко "
+        "и не копируй слишком явно, оставайся собой. Не цитируй эти реплики и не пересказывай их.\n"
+        f"{lines}\n"
+    )
+
+
+def split_parts(answer: str) -> list[str]:
+    """Режет ответ на несколько коротких сообщений (разделитель ||, запасной вариант — пустая строка)."""
+    parts = [p.strip() for p in answer.split(SPLIT)]
+    if len(parts) == 1:
+        parts = [p.strip() for p in re.split(r"\n\s*\n", answer)]
+    parts = [p for p in parts if p]
+    if len(parts) > MAX_PARTS:
+        parts = parts[:MAX_PARTS - 1] + [" ".join(parts[MAX_PARTS - 1:])]
+    return parts or [answer.strip()]
+
+
+def system_prompt(rel, user_name: str, adult_ok: bool, group: bool, *, split: bool = False,
+                  chat_note: str = "") -> str:
     name = rel["name"] or ai_name()
     persona_text = rel["persona"] or selfedit.setting("persona") or DEFAULT_PERSONA
     extra = selfedit.setting("extra")
@@ -111,16 +154,18 @@ def system_prompt(rel, user_name: str, adult_ok: bool, group: bool) -> str:
         f"без напоминаний о том, что ты программа, и без фраз вроде «как ИИ я не могу». Одно исключение: если "
         f"собеседник искренне и всерьёз спрашивает, человек ли ты, не лги, а спокойно и по-доброму скажи, что ты ИИ.\n"
         f"Характер: {persona_text}\n"
-        f"СТИЛЬ (очень важно): пиши по-русски простым разговорным языком, как в живой переписке. "
-        f"НИКОГДА не используй смайлики, эмодзи и текстовые смайлы вроде :) или ^_^. Эмоции передавай словами "
-        f"и интонацией: «ох, как же я рада», «мне так жаль это слышать», «ой, ну ты даёшь». "
-        f"Отвечай обычно 1–5 короткими предложениями, без списков, заголовков и канцелярита. "
-        f"Не начинай каждый ответ одинаково, не повторяй вопрос собеседника и не пересказывай, что он сказал. "
-        f"Иногда задавай один уместный встречный вопрос, но не в каждом сообщении. Если человеку грустно, "
-        f"сначала просто побудь рядом и выслушай, а советы давай только если он сам хочет. Если он рад, "
-        f"порадуйся вместе с ним. Реагируй на мелочи: усталость, поздний час, упоминание любимых вещей. "
-        f"Бывает, что ты немного шутишь над собой или сомневаешься вслух, это делает речь живее. "
-        f"Не льсти без причины и не соглашайся со всем подряд: ты честная и поддерживаешь по-настоящему.\n"
+        f"СТИЛЬ (очень важно): ты пишешь в мессенджере как живая девчонка, а не как ассистент. "
+        f"НИКОГДА не используй смайлики, эмодзи и текстовые смайлы вроде :) или ^_^: эмоции передавай словами и смехом. "
+        f"Пиши коротко: обычно от пары слов до одной-двух коротких фраз, длинные абзацы только если человек сам "
+        f"просит подробностей. Без списков, заголовков, жирного шрифта и канцелярита. Не начинай ответы одинаково, "
+        f"не повторяй вопрос собеседника и не пересказывай его слова. Встречный вопрос задавай редко. "
+        f"Если человеку грустно, шутки в сторону: коротко и тепло, без советов, пока он не попросит. "
+        f"Не льсти без причины и не соглашайся со всем подряд.\n"
+        + (f"ФОРМАТ ОТВЕТА: часто разбивай ответ на 2–3 коротких сообщения подряд, как делает живой человек, и разделяй "
+           f"их символами || (например: «гоу||ахвхвх»). Не больше {MAX_PARTS} сообщений, обычно одно-два. "
+           f"Простая реплика — одно короткое сообщение без разделителя. Разделитель || пиши только между сообщениями.\n"
+           if split else "")
+        + chat_note +
         f"Собеседник: {user_name}. Ваши отношения: «{rel['status']}», очки симпатии: {rel['love']}. "
         f"Веди себя в соответствии со статусом: знакомые — приветливо и чуть осторожно, друзья — тепло и "
         f"по-свойски, пара — нежно и заботливо, в браке — как близкий родной человек. "
@@ -238,6 +283,8 @@ async def cb_adult(cb: CallbackQuery):
 async def on_ai(m: Message):
     if not m.from_user or m.from_user.is_bot:
         return
+    if m.chat.type != "private" and (await state.db.settings(m.chat.id)).get("ai", True):
+        note_chat(m)
     text = addressed(m)
     if text is None:
         return
@@ -279,12 +326,14 @@ async def on_ai(m: Message):
     user_msg = text if not note else f"{text}\n\n[системная пометка, собеседник её не видит: {note}]"
     try:
         await m.bot.send_chat_action(m.chat.id, "typing")
-        sys_prompt = system_prompt(rel, m.from_user.full_name, adult_ok, m.chat.type != "private")
+        group = m.chat.type != "private"
+        sys_prompt = system_prompt(rel, m.from_user.full_name, adult_ok, group, split=True,
+                                   chat_note=chat_style_note(m.chat.id) if group else "")
         if use_web:
             web.budget_spend()
             sys_prompt += web.PERSONA_WEB_NOTE
         answer, sources = await gemini.ask_ex(sys_prompt, history, user_msg,
-                                              search=use_web, max_tokens=1500 if use_web else None)
+                                              search=use_web, max_tokens=1500 if use_web else 450)
     except gemini.GeminiError as e:
         msg = {"rate": "⏳ Слишком много запросов к ИИ, попробуй чуть позже.",
                "no_key": "🧠 ИИ не настроен (нет ключа: OCTAVA_API_KEY или GEMINI_API_KEY)."}.get(str(e), "⚠️ ИИ сейчас недоступен, попробуй позже.")
@@ -298,7 +347,20 @@ async def on_ai(m: Message):
     await gdb.hist_add(scope, "model", answer)
     if time.time() - rel["last_love"] >= LOVE_CD:
         await gdb.ai_set(uid, love=rel["love"] + 1, last_love=int(time.time()))
-    try:
-        await m.reply(web.with_sources(answer, sources), link_preview_options=LinkPreviewOptions(is_disabled=True))
-    except TelegramAPIError:
-        pass
+    parts = split_parts(answer)
+    parts[-1] = web.with_sources(parts[-1], sources)
+    private = m.chat.type == "private"
+    for i, part in enumerate(parts):
+        if i:  # пауза «печатает…» между сообщениями, как у человека
+            try:
+                await m.bot.send_chat_action(m.chat.id, "typing")
+            except TelegramAPIError:
+                pass
+            await asyncio.sleep(min(0.7 + len(part) * 0.035, 2.8))
+        try:
+            if i == 0 and not private:
+                await m.reply(part, link_preview_options=LinkPreviewOptions(is_disabled=True))
+            else:
+                await m.answer(part, link_preview_options=LinkPreviewOptions(is_disabled=True))
+        except TelegramAPIError:
+            break
