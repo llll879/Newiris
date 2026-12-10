@@ -89,8 +89,8 @@ async def run_request(m: Message, text: str):
     uid = m.from_user.id
     if uid in BUSY:
         return await m.reply("Я ещё работаю над предыдущей просьбой, подожди секунду.")
-    if not config.GEMINI_API_KEY:
-        return await m.reply("Нет GEMINI_API_KEY — без него я не могу думать.")
+    if not config.ai_ready():
+        return await m.reply("Не задан ключ ИИ (OCTAVA_API_KEY или GEMINI_API_KEY) — без него я не могу думать.")
     BUSY.add(uid)
     status = await m.answer("🛠 Принято, смотрю…")
     last = [0.0]

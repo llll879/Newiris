@@ -88,7 +88,7 @@ async def gemini_call(m: Message, *args, **kw):
         text, sources = await gemini.ask_ex(*args, **kw)
     except gemini.GeminiError as e:
         await say(m, {"rate": "⏳ Слишком много запросов к ИИ, попробуй чуть позже.",
-                      "no_key": "🧠 ИИ не настроен (нет GEMINI_API_KEY)."}.get(str(e), "⚠️ ИИ сейчас недоступен, попробуй позже."))
+                      "no_key": "🧠 ИИ не настроен (нет ключа: OCTAVA_API_KEY или GEMINI_API_KEY)."}.get(str(e), "⚠️ ИИ сейчас недоступен, попробуй позже."))
         return None
     except Exception:  # noqa: BLE001
         log.exception("gemini_call")
@@ -303,7 +303,7 @@ class PhotoForAI(BaseFilter):
 
 
 class ReplyPhotoForAI(BaseFilter):
-    """Текст «Мия, что тут?» в ответ на чужое фото."""
+    """Текст «Юки, что тут?» в ответ на чужое фото."""
 
     async def __call__(self, m: Message):
         r = m.reply_to_message
@@ -318,7 +318,7 @@ class ReplyPhotoForAI(BaseFilter):
 
 
 async def _vision_allowed(m: Message) -> bool:
-    if not config.GEMINI_API_KEY:
+    if not config.ai_ready():
         return False
     if m.chat.type != "private":
         return bool((await state.db.settings(m.chat.id)).get("ai", True))

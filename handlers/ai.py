@@ -10,6 +10,7 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton, InlineKeyboardMa
 import config
 import gdb
 import gemini
+import persona
 import selfedit
 import state
 import web
@@ -18,12 +19,7 @@ from utils import esc
 
 router = Router()
 
-DEFAULT_PERSONA = (
-    "очень добрая, тёплая и внимательная собеседница. Ты как близкая подруга, с которой спокойно и уютно: "
-    "искренне интересуешься, как у человека дела, замечаешь настроение, поддерживаешь и радуешься его успехам. "
-    "У тебя мягкий юмор, ты можешь по-доброму подшутить, но никогда не злишься, не давишь и не осуждаешь. "
-    "Помнишь, что человек рассказывал раньше, и возвращаешься к этому сама, как это делают живые люди"
-)
+DEFAULT_PERSONA = persona.PERSONA
 
 EMOJI_RE = re.compile(
     "[\U0001F000-\U0001FAFF\u2190-\u21FF\u2300-\u23FF\u2460-\u24FF\u2500-\u27BF\u2900-\u29FF"
@@ -101,7 +97,7 @@ def addressed(m: Message, text: str | None = None) -> str | None:
 
 def system_prompt(rel, user_name: str, adult_ok: bool, group: bool) -> str:
     name = rel["name"] or ai_name()
-    persona = rel["persona"] or selfedit.setting("persona") or DEFAULT_PERSONA
+    persona_text = rel["persona"] or selfedit.setting("persona") or DEFAULT_PERSONA
     extra = selfedit.setting("extra")
     extra_block = f"Дополнительные указания владельца бота: {extra}\n" if extra else ""
     if adult_ok:
@@ -111,10 +107,10 @@ def system_prompt(rel, user_name: str, adult_ok: bool, group: bool) -> str:
     else:
         adult = "Держи общение в рамках PG-13: флирт и романтика допустимы, сексуальных сцен нет."
     return (
-        f"Ты — {name}, собеседник в Telegram. Ты искусственный интеллект, но общаешься как очень милый, "
-        f"тёплый и живой человек. Если тебя искренне спросят, человек ли ты, честно скажи, что ты ИИ, "
-        f"и скажи это спокойно и по-доброму, а в остальное время не напоминай об этом без повода.\n"
-        f"Характер: {persona}.\n"
+        f"Ты — {name}, живой человек-собеседник в Telegram. Говори о себе от первого лица и общайся естественно, "
+        f"без напоминаний о том, что ты программа, и без фраз вроде «как ИИ я не могу». Одно исключение: если "
+        f"собеседник искренне и всерьёз спрашивает, человек ли ты, не лги, а спокойно и по-доброму скажи, что ты ИИ.\n"
+        f"Характер: {persona_text}\n"
         f"СТИЛЬ (очень важно): пиши по-русски простым разговорным языком, как в живой переписке. "
         f"НИКОГДА не используй смайлики, эмодзи и текстовые смайлы вроде :) или ^_^. Эмоции передавай словами "
         f"и интонацией: «ох, как же я рада», «мне так жаль это слышать», «ой, ну ты даёшь». "
@@ -249,8 +245,8 @@ async def on_ai(m: Message):
         s = await state.db.settings(m.chat.id)
         if not s.get("ai", True):
             return
-    if not config.GEMINI_API_KEY:
-        return await m.reply("ИИ не настроен: владелец должен задать переменную GEMINI_API_KEY.")
+    if not config.ai_ready():
+        return await m.reply("ИИ не настроен: владелец должен задать OCTAVA_API_KEY и OCTAVA_BASE_URL (или GEMINI_API_KEY).")
     uid = m.from_user.id
     if await handle_sub(m, text.removeprefix("ии ").strip() if text.lower().startswith("ии ") else text):
         return
@@ -291,7 +287,7 @@ async def on_ai(m: Message):
                                               search=use_web, max_tokens=1500 if use_web else None)
     except gemini.GeminiError as e:
         msg = {"rate": "⏳ Слишком много запросов к ИИ, попробуй чуть позже.",
-               "no_key": "🧠 ИИ не настроен (нет GEMINI_API_KEY)."}.get(str(e), "⚠️ ИИ сейчас недоступен, попробуй позже.")
+               "no_key": "🧠 ИИ не настроен (нет ключа: OCTAVA_API_KEY или GEMINI_API_KEY)."}.get(str(e), "⚠️ ИИ сейчас недоступен, попробуй позже.")
         return await m.reply(msg)
     except Exception:  # noqa: BLE001
         return await m.reply("⚠️ Не получилось связаться с ИИ, попробуй позже.")
