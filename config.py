@@ -28,7 +28,32 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 # BLOCK_NONE | BLOCK_ONLY_HIGH | BLOCK_MEDIUM_AND_ABOVE | BLOCK_LOW_AND_ABOVE
 GEMINI_SAFETY = os.getenv("GEMINI_SAFETY", "BLOCK_ONLY_HIGH").strip()
-AI_NAME = os.getenv("AI_NAME", "Мия").strip()
+AI_NAME = os.getenv("AI_NAME", "Юки").strip()
+
+# --- ИИ (Octava API, OpenAI-совместимый формат /chat/completions) ---
+# Если задан OCTAVA_API_KEY — ИИ работает через Octava (приоритет над Gemini).
+OCTAVA_API_KEY = os.getenv("OCTAVA_API_KEY", "").strip()
+# Базовый адрес API Octava (OpenAI-совместимый). По умолчанию https://octavapi.site/v1
+OCTAVA_BASE_URL = (os.getenv("OCTAVA_BASE_URL", "").strip() or "https://octavapi.site/v1").rstrip("/")
+OCTAVA_MODEL = os.getenv("OCTAVA_MODEL", "").strip()
+# Принудительный выбор провайдера: octava | gemini (по умолчанию — авто по наличию ключей)
+AI_PROVIDER = os.getenv("AI_PROVIDER", "").strip().lower()
+
+
+def ai_provider() -> str:
+    """Какой ИИ-провайдер активен: 'octava', 'gemini' или '' (ничего не настроено)."""
+    octava_ok = bool(OCTAVA_API_KEY and OCTAVA_BASE_URL)
+    if AI_PROVIDER == "gemini":
+        return "gemini" if GEMINI_API_KEY else ""
+    if AI_PROVIDER == "octava":
+        return "octava" if octava_ok else ""
+    if octava_ok:
+        return "octava"
+    return "gemini" if GEMINI_API_KEY else ""
+
+
+def ai_ready() -> bool:
+    return bool(ai_provider())
 
 # --- Семья: сколько часов длится беременность (в реальном времени) ---
 PREG_HOURS = float(os.getenv("PREG_HOURS", "6"))

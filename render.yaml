@@ -11,6 +11,12 @@ services:
         sync: false
       - key: OWNER_IDS
         sync: false
+      - key: OCTAVA_API_KEY
+        sync: false
+      - key: OCTAVA_BASE_URL
+        sync: false
+      - key: OCTAVA_MODEL
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: DATABASE_URL   # строка подключения Neon; без неё бот работает на SQLite

@@ -5,6 +5,7 @@ import logging
 from aiohttp import ClientSession, ClientTimeout
 
 import config
+import octava
 import selfedit
 
 log = logging.getLogger("gemini")
@@ -14,7 +15,11 @@ CATEGORIES = ["HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
 
 
 class GeminiError(Exception):
-    pass
+    """Единая ошибка ИИ (для любого провайдера): rate | no_key | http_NNN."""
+
+
+def _octava_err(e: "octava.OctavaError") -> GeminiError:
+    return GeminiError({"no_model": "no_key"}.get(str(e), str(e)))
 
 
 def _model() -> str:
@@ -33,8 +38,15 @@ async def ask_ex(system: str, history: list[tuple[str, str]], user_text: str,
     media  — [(mime, bytes)]: картинки / аудио, прикладываются к запросу.
     Возвращает (текст | None если заблокировано, [(название, ссылка)] источников поиска).
     """
-    if not config.GEMINI_API_KEY:
+    provider = config.ai_provider()
+    if not provider:
         raise GeminiError("no_key")
+    if provider == "octava":
+        try:
+            text = await octava.ask_ex(system, history, user_text, temperature, max_tokens, media=media)
+        except octava.OctavaError as e:
+            raise _octava_err(e) from e
+        return text, []
     if temperature is None:
         t = selfedit.setting("temperature")
         temperature = 0.95 if t is None else t
@@ -97,8 +109,14 @@ async def chat(system: str, contents: list[dict], tools: list[dict] | None = Non
     contents — готовые сообщения Gemini (с parts text / functionCall / functionResponse).
     Возвращает content ответа модели ({"role": "model", "parts": [...]}) или None, если заблокировано.
     """
-    if not config.GEMINI_API_KEY:
+    provider = config.ai_provider()
+    if not provider:
         raise GeminiError("no_key")
+    if provider == "octava":
+        try:
+            return await octava.chat(system, contents, tools, temperature, max_tokens)
+        except octava.OctavaError as e:
+            raise _octava_err(e) from e
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": contents,

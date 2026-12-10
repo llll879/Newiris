@@ -21,6 +21,14 @@
 - На бесплатном Render диск временный: база (SQLite) сбрасывается при перезапуске/деплое.
   Для сохранности подключи Persistent Disk и поставь DB_PATH=/var/data/bot.db.
 
+## ИИ через Octava API
+1. Возьми ключ в кабинете Octava и задай переменные (на Render — в Environment):
+   `OCTAVA_API_KEY` — ключ, `OCTAVA_BASE_URL` — базовый адрес API (например `https://.../v1`, без `/chat/completions`), `OCTAVA_MODEL` — имя модели.
+2. Если задан Octava, бот использует её; Gemini остаётся запасным. Принудительно: `AI_PROVIDER=octava` или `gemini`.
+3. Через Octava работают чат, ролёвки, перевод, пересказ, `/dev` (function calling) и распознавание картинок (если модель их поддерживает).
+   Поиск Google и открытие ссылок — функции Gemini, при Octava ответ идёт без свежих данных из сети.
+4. Модель можно сменить на лету: `/dev смени модель на ...`.
+
 ## ИИ (Gemini)
 1. Получи ключ в Google AI Studio и задай переменную `GEMINI_API_KEY` (на Render — в Environment).
 2. Модель меняется переменной `GEMINI_MODEL`, имя ИИ — `AI_NAME`, строгость фильтра Google — `GEMINI_SAFETY`.
